@@ -1,3 +1,13 @@
+"""
+Dirshaye Bill Splitter — Telegram Bot
+======================================
+Local development version: uses polling (no webhook / public URL needed).
+Run with:  python bot.py
+
+.env format:
+    TELEGRAM_BOT_TOKEN=123456:ABC-your-token
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -23,9 +33,9 @@ logging.root.setLevel(logging.INFO)
 logging.root.addHandler(_fh)
 logging.root.addHandler(_sh)
 
-log = logging.getLogger("dirshayen")
+log = logging.getLogger("dirshaye")
 log.info("=" * 60)
-log.info("Dirshayen bot starting — %s", datetime.now().isoformat())
+log.info("Dirshaye bot starting — %s", datetime.now().isoformat())
 
 # ---------------------------------------------------------------------------
 # Load .env
@@ -236,7 +246,7 @@ def _shareable_bill_text(session: Dict) -> str:
     result = compute_bill(orders, session["vat"], session["service"])
     now = datetime.now().strftime("%d %b %Y, %H:%M")
     lines = [
-        "Dirshayen Bill Split — {}".format(now),
+        "Dirshaye Bill Split — {}".format(now),
         "─────────────────────────",
     ]
     for p in result["people"]:
@@ -250,7 +260,7 @@ def _shareable_bill_text(session: Dict) -> str:
         extras.append("Service {}%".format(session["service"]))
     if extras:
         lines.append("  ({})".format(" + ".join(extras)))
-    lines.append("\nSplit with @DirshayenBot")
+    lines.append("\nSplit with @DirshayeBot")
     return "\n".join(lines)
 
 # ---------------------------------------------------------------------------
@@ -289,7 +299,7 @@ def _inline_named_split(parts: List[str]) -> Optional[str]:
     for name, amount in people:
         lines.append("  {} → {:.2f}".format(name, amount))
     lines.append("\nTotal: {:.2f}".format(total))
-    lines.append("\nSplit with @DirshayenBot")
+    lines.append("\nSplit with @DirshayeBot")
     return "\n".join(lines)
 
 # ---------------------------------------------------------------------------
@@ -304,7 +314,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     log.info("[TG] /start — chat_id=%s is_group=%s", chat_id, is_group)
     if is_group:
         await update.message.reply_text(
-            "👋 *Dirshayen Bill Splitter is here!*\n\n"
+            "👋 *Dirshaye Bill Splitter is here!*\n\n"
             "Use the menu below to split your bill.\n"
             "Anyone in this group can add their orders.",
             parse_mode="Markdown",
@@ -312,7 +322,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         )
     else:
         await update.message.reply_text(
-            "👋 *Welcome to Dirshayen Bill Splitter!*\n\n"
+            "👋 *Welcome to Dirshaye Bill Splitter!*\n\n"
             "Split restaurant bills with VAT and service charge.\n\n"
             "Tap a button to begin:",
             parse_mode="Markdown",
@@ -431,7 +441,7 @@ async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             title="Equal split  —  e.g. 300 3",
             description="Total then number of people",
             input_message_content=InputTextMessageContent(
-                "Usage: @DirshayenBot total people\nExample: @DirshayenBot 300 3"
+                "Usage: @DirshayeBot total people\nExample: @DirshayeBot 300 3"
             ),
         ))
         results.append(InlineQueryResultArticle(
@@ -439,7 +449,7 @@ async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             title="Named split  —  e.g. Alice 100 Bob 200",
             description="Alternating name and amount",
             input_message_content=InputTextMessageContent(
-                "Usage: @DirshayenBot Name1 amount1 Name2 amount2\nExample: @DirshayenBot Alice 100 Bob 200"
+                "Usage: @DirshayeBot Name1 amount1 Name2 amount2\nExample: @DirshayeBot Alice 100 Bob 200"
             ),
         ))
         await update.inline_query.answer(results, cache_time=0)
@@ -471,7 +481,7 @@ async def handle_inline_query(update: Update, context: ContextTypes.DEFAULT_TYPE
             title="Invalid format",
             description="Try: 300 3  or  Alice 100 Bob 200",
             input_message_content=InputTextMessageContent(
-                "Invalid format.\n\nTry:\n  Equal: @DirshayenBot 300 3\n  Named: @DirshayenBot Alice 100 Bob 200"
+                "Invalid format.\n\nTry:\n  Equal: @DirshayeBot 300 3\n  Named: @DirshayeBot Alice 100 Bob 200"
             ),
         ))
 
@@ -485,16 +495,17 @@ async def _do_add_person(
     chat_id: int,
     user_label: str,
 ) -> None:
-    tokens = text.split()
+    # Strip trailing commas from each token so "150," parses as "150"
+    tokens = [t.rstrip(",") for t in text.split()]
     split_at: Optional[int] = None
 
-    for i in range(len(tokens) - 1, 0, -1):
-        candidate = " ".join(tokens[i:]).replace(",", " ")
+    # Walk forward: find the FIRST token that looks like a number.
+    # Everything before it is the name; everything from it onward is amounts.
+    for i in range(1, len(tokens)):
         try:
-            nums = [float(x) for x in candidate.split() if x]
-            if nums:
-                split_at = i
-                break
+            float(tokens[i].rstrip(","))
+            split_at = i
+            break
         except ValueError:
             continue
 
@@ -507,11 +518,7 @@ async def _do_add_person(
 
     name = " ".join(tokens[:split_at]).strip()
     try:
-        amounts: List[float] = [
-            float(x)
-            for x in " ".join(tokens[split_at:]).replace(",", " ").split()
-            if x
-        ]
+        amounts: List[float] = [float(t) for t in tokens[split_at:]]
     except ValueError:
         await update.message.reply_text(
             "❌ *Invalid amounts.* Use numbers separated by commas.",
